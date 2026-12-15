@@ -19,6 +19,9 @@
             <p>View every successful BNS payment with participant, program, amount, gateway transaction, response, and receipt details.</p>
         </div>
         <div class="bns-reporting-hero__actions">
+            <a href="{{ route('reporting.payments.members-export', request()->query()) }}" class="btn bns-reporting-btn-export bns-reporting-btn-export--members">
+                <i class="bi bi-file-earmark-spreadsheet me-1"></i> Export to Excel
+            </a>
             <a href="{{ route('reporting.payments.export', request()->query()) }}" class="btn bns-reporting-btn-export">
                 <i class="bi bi-file-earmark-excel me-1"></i> GST Invoice
             </a>

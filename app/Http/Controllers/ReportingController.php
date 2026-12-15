@@ -10,6 +10,7 @@ use App\Models\SessionAttendance;
 use App\Models\User;
 use App\Services\IciciPaymentGatewayService;
 use App\Services\OutboundMailer;
+use App\Support\ColoredXlsx;
 use App\Support\CrmLeadStatus;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -312,6 +313,144 @@ class ReportingController extends Controller
             @unlink($path);
         }, $filename, [
             'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        ]);
+    }
+
+    public function exportAdmissionMembers(Request $request)
+    {
+        $this->ensureReportingAccess();
+
+        $filters = $this->paymentFiltersFromRequest($request);
+        $payments = $this->filteredSuccessfulPayments($filters)
+            ->sortByDesc(fn (AdmissionPayment $payment) => $payment->paid_at?->timestamp ?? $payment->id)
+            ->values();
+
+        $inquiries = ContactInquiry::query()
+            ->whereIn(
+                'registration_number',
+                $payments->pluck('registration_number')->filter()->unique()->values()
+            )
+            ->get()
+            ->keyBy('registration_number');
+
+        $filterBits = array_filter([
+            $filters['search'] !== '' ? 'Search: '.$filters['search'] : null,
+            $filters['program'] !== '' ? 'Program: '.$filters['program'] : null,
+            $filters['payment_mode'] !== '' ? 'Mode: '.$filters['payment_mode'] : null,
+            $filters['date_from'] !== '' ? 'From: '.$filters['date_from'] : null,
+            $filters['date_to'] !== '' ? 'To: '.$filters['date_to'] : null,
+            $filters['paid_date'] !== '' ? 'Session date: '.$filters['paid_date'] : null,
+        ]);
+        $filterLabel = $filterBits === [] ? 'All successful admissions' : implode(' · ', $filterBits);
+        $generatedAt = now('Asia/Kolkata')->format('d M Y, h:i A');
+        $totalAmount = $payments->sum(fn (AdmissionPayment $payment) => (float) $payment->amount);
+
+        $xlsx = new ColoredXlsx();
+        $c = fn (string $value, int $style = 0) => $xlsx->cell($value, $style);
+        $colCount = 16;
+        $lastCol = 'P';
+        $pad = function (array $cells) use ($c, $colCount): array {
+            while (count($cells) < $colCount) {
+                $cells[] = $c('');
+            }
+
+            return $cells;
+        };
+
+        $sheet = [
+            $pad([$c('Business Navachar School (BNS)', ColoredXlsx::S_BRAND)]),
+            $pad([$c('Admission Confirm · Member & Business Export', ColoredXlsx::S_SUBTITLE)]),
+            $pad([$c($filterLabel.' · Generated '.$generatedAt.' (IST)', ColoredXlsx::S_META)]),
+            $pad([
+                $c('Members', ColoredXlsx::S_STAT_LABEL),
+                $c('Total Collected', ColoredXlsx::S_STAT_LABEL),
+                $c('Programs', ColoredXlsx::S_STAT_LABEL),
+                $c('Export focus', ColoredXlsx::S_STAT_LABEL),
+            ]),
+            $pad([
+                $c((string) number_format($payments->count()), ColoredXlsx::S_STAT_VALUE),
+                $c('₹'.number_format($totalAmount, 2), ColoredXlsx::S_STAT_VALUE),
+                $c((string) number_format($payments->pluck('display_program')->filter()->unique()->count()), ColoredXlsx::S_STAT_VALUE),
+                $c('Name · Mobile · Email · Business full details', ColoredXlsx::S_META),
+            ]),
+        ];
+
+        $headers = [
+            'Sr. No.',
+            'Member Name',
+            'Mobile',
+            'Email',
+            'Organization / Business',
+            'Occupation',
+            'Business Profession',
+            'Business Category',
+            'Products / Services',
+            'Address',
+            'City',
+            'State',
+            'PIN',
+            'GSTIN',
+            'Program',
+            'Reg. No.',
+        ];
+        $sheet[] = array_map(fn (string $label) => $c($label, ColoredXlsx::S_HEAD), $headers);
+
+        foreach ($payments as $index => $payment) {
+            $inquiry = $this->inquiryForPayment($payment, $inquiries);
+            $rowStyle = $index % 2 === 0 ? ColoredXlsx::S_ROW_PAID : ColoredXlsx::S_META;
+            $textStyle = $index % 2 === 0 ? ColoredXlsx::S_TEXT_PAID : ColoredXlsx::S_TEXT;
+            $name = trim((string) ($payment->customer_name ?: ($inquiry?->full_name ?? '')));
+            $mobile = trim((string) ($payment->customer_mobile ?: ($inquiry?->mobile ?? '')));
+            $email = trim((string) ($payment->customer_email ?: ($inquiry?->email ?? '')));
+            $business = $this->businessDetailsForInquiry($inquiry, $payment);
+
+            $sheet[] = [
+                $c((string) ($index + 1), $rowStyle),
+                $c($name !== '' ? $name : '—', $rowStyle),
+                $c($mobile !== '' ? $mobile : '—', $textStyle),
+                $c($email !== '' ? $email : '—', $rowStyle),
+                $c($business['organization'], $rowStyle),
+                $c($business['occupation'], $rowStyle),
+                $c($business['profession'], $rowStyle),
+                $c($business['category'], $rowStyle),
+                $c($business['products'], $rowStyle),
+                $c($business['address'], $rowStyle),
+                $c($business['city'], $rowStyle),
+                $c($business['state'], $rowStyle),
+                $c($business['pin'], $textStyle),
+                $c($business['gstin'], $textStyle),
+                $c((string) ($payment->display_program ?: ($inquiry?->interested_program ?? '—')), $rowStyle),
+                $c((string) ($payment->registration_number ?: ($inquiry?->registration_number ?? '—')), $textStyle),
+            ];
+        }
+
+        if ($payments->isEmpty()) {
+            $sheet[] = $pad([$c('No admission confirm records found for these filters.', ColoredXlsx::S_META)]);
+        }
+
+        $binary = $xlsx->build(
+            'Admission Members',
+            $sheet,
+            [
+                'A1:'.$lastCol.'1',
+                'A2:'.$lastCol.'2',
+                'A3:'.$lastCol.'3',
+                'D4:'.$lastCol.'4',
+                'D5:'.$lastCol.'5',
+            ],
+            [
+                1 => 8, 2 => 28, 3 => 16, 4 => 28, 5 => 26, 6 => 18, 7 => 22, 8 => 22,
+                9 => 28, 10 => 30, 11 => 14, 12 => 16, 13 => 10, 14 => 16, 15 => 24, 16 => 20,
+            ]
+        );
+
+        $filename = 'bns-admission-members-'.now()->format('Ymd-His').'.xlsx';
+
+        return response($binary, 200, [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            'Content-Disposition' => 'attachment; filename="'.$filename.'"',
+            'Cache-Control' => 'max-age=0, no-cache, must-revalidate',
+            'Pragma' => 'public',
         ]);
     }
 
@@ -1484,6 +1623,110 @@ class ReportingController extends Controller
         }
 
         return $numbers;
+    }
+
+    /**
+     * @param  Collection<string, ContactInquiry>  $inquiries
+     */
+    private function inquiryForPayment(AdmissionPayment $payment, Collection $inquiries): ?ContactInquiry
+    {
+        $payable = $payment->payable;
+        if ($payable instanceof ContactInquiry) {
+            return $payable;
+        }
+
+        $reg = trim((string) $payment->registration_number);
+        if ($reg !== '' && $inquiries->has($reg)) {
+            return $inquiries->get($reg);
+        }
+
+        return null;
+    }
+
+    /**
+     * @return array{
+     *     organization: string,
+     *     occupation: string,
+     *     profession: string,
+     *     category: string,
+     *     products: string,
+     *     address: string,
+     *     city: string,
+     *     state: string,
+     *     pin: string,
+     *     gstin: string
+     * }
+     */
+    private function businessDetailsForInquiry(?ContactInquiry $inquiry, AdmissionPayment $payment): array
+    {
+        $payable = $payment->payable;
+        $formData = is_object($payable) && is_array($payable->form_data ?? null) ? $payable->form_data : [];
+
+        $value = static function (?string ...$candidates): string {
+            foreach ($candidates as $candidate) {
+                $trimmed = trim((string) $candidate);
+                if ($trimmed !== '') {
+                    return $trimmed;
+                }
+            }
+
+            return '—';
+        };
+
+        return [
+            'organization' => $value(
+                $inquiry?->organization_name,
+                is_object($payable) ? ($payable->organization_name ?? null) : null,
+                $formData['organization_name'] ?? null,
+                $formData['business_name'] ?? null,
+                $payment->customer_name
+            ),
+            'occupation' => $value(
+                $inquiry?->occupation,
+                is_object($payable) ? ($payable->occupation ?? null) : null,
+                $formData['occupation'] ?? null
+            ),
+            'profession' => $value(
+                $inquiry?->business_profession_category,
+                is_object($payable) ? ($payable->business_profession_category ?? null) : null,
+                $formData['business_profession_category'] ?? null
+            ),
+            'category' => $value(
+                $inquiry?->business_category,
+                is_object($payable) ? ($payable->business_category ?? null) : null,
+                $formData['business_category'] ?? null
+            ),
+            'products' => $value(
+                $inquiry?->products_services,
+                is_object($payable) ? ($payable->products_services ?? null) : null,
+                $formData['products_services'] ?? null
+            ),
+            'address' => $value(
+                $inquiry?->address,
+                is_object($payable) ? ($payable->address ?? null) : null,
+                $formData['address'] ?? null
+            ),
+            'city' => $value(
+                $inquiry?->city,
+                is_object($payable) ? ($payable->city ?? null) : null,
+                $formData['city'] ?? null
+            ),
+            'state' => $value(
+                $inquiry?->state,
+                is_object($payable) ? ($payable->state ?? null) : null,
+                $formData['state'] ?? null
+            ),
+            'pin' => $value(
+                $inquiry?->pin_code,
+                is_object($payable) ? ($payable->pin_code ?? null) : null,
+                $formData['pin_code'] ?? null
+            ),
+            'gstin' => $value(
+                $inquiry?->gst_no,
+                is_object($payable) ? ($payable->gst_no ?? null) : null,
+                $formData['gst_no'] ?? null
+            ),
+        ];
     }
 
     /**

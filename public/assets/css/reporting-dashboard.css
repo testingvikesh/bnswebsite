@@ -136,6 +136,16 @@
     background: linear-gradient(135deg, #9a3412, #7c2d12);
 }
 
+.bns-reporting-btn-export--members {
+    background: linear-gradient(135deg, #1d4ed8, #1e3a8a);
+    box-shadow: 0 6px 16px rgba(30, 58, 138, 0.35);
+}
+
+.bns-reporting-btn-export--members:hover,
+.bns-reporting-btn-export--members:focus {
+    background: linear-gradient(135deg, #1e40af, #172554);
+}
+
 .bns-reporting-session-tabs {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
