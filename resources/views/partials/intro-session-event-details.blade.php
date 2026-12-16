@@ -26,11 +26,11 @@
 
 @if($showBothOptions && count($sessions) > 1)
     <div class="bns-intro-session-modal__event">
-        <p class="bns-intro-session-modal__event-label">{{ $selectable ? 'Select Session Date' : 'Choose Your Preferred Session' }}</p>
+        <p class="bns-intro-session-modal__event-label">{{ $selectable ? 'Select Session' : 'Choose Your Preferred Session' }}</p>
         <h6 class="bns-intro-session-modal__event-title">{{ $sessionCountLabel }}</h6>
 
         @if($selectable)
-            <div class="bns-intro-session-modal__options" role="radiogroup" aria-label="Introduction session date">
+            <div class="bns-intro-session-modal__options" role="radiogroup" aria-label="Introduction session">
                 @foreach($sessions as $sessionOption)
                     @php
                         $sessionNo = (int) ($sessionOption['session_number'] ?? 0);
@@ -39,6 +39,10 @@
                         $startsAt = (string) ($sessionOption['starts_at'] ?? '');
                         $sessionYmd = $startsAt !== '' ? \Illuminate\Support\Carbon::parse($startsAt)->format('Y-m-d') : '';
                         $sessionDmy = $startsAt !== '' ? \Illuminate\Support\Carbon::parse($startsAt)->format('d/m/Y') : '';
+                        $optionTitle = bns_introduction_session_public_title($sessionOption);
+                        if ($sessionNo > 0 && count($sessions) > 1) {
+                            $optionTitle = bns_intro_session_label($sessionNo, $sessionOption);
+                        }
                     @endphp
                     <label class="bns-intro-session-modal__option bns-intro-session-modal__option--selectable{{ $isChecked ? ' is-selected' : '' }}" for="{{ $optionId }}">
                         <input
@@ -51,18 +55,10 @@
                             data-session-date-dmy="{{ $sessionDmy }}"
                             @checked($isChecked)
                         >
-                        @if(!empty($sessionOption['date']))
-                            <p class="bns-intro-session-modal__option-date">
-                                <i class="fas fa-calendar-alt" aria-hidden="true"></i>
-                                <span>{{ $sessionOption['date'] }}</span>
-                            </p>
-                        @endif
-                        @if(!empty($sessionOption['time']))
-                            <p class="bns-intro-session-modal__option-time">
-                                <i class="fas fa-clock" aria-hidden="true"></i>
-                                <span>{{ $sessionOption['time'] }}</span>
-                            </p>
-                        @endif
+                        <p class="bns-intro-session-modal__option-date">
+                            <i class="fas fa-chalkboard-teacher" aria-hidden="true"></i>
+                            <span>{{ $optionTitle }}</span>
+                        </p>
                     </label>
                 @endforeach
             </div>
@@ -72,19 +68,17 @@
         @else
             <div class="bns-intro-session-modal__options">
                 @foreach($sessions as $sessionOption)
+                    @php
+                        $sessionNo = (int) ($sessionOption['session_number'] ?? 0);
+                        $optionTitle = $sessionNo > 0
+                            ? bns_intro_session_label($sessionNo, $sessionOption)
+                            : bns_introduction_session_public_title($sessionOption);
+                    @endphp
                     <div class="bns-intro-session-modal__option">
-                        @if(!empty($sessionOption['date']))
-                            <p class="bns-intro-session-modal__option-date">
-                                <i class="fas fa-calendar-alt" aria-hidden="true"></i>
-                                <span>{{ $sessionOption['date'] }}</span>
-                            </p>
-                        @endif
-                        @if(!empty($sessionOption['time']))
-                            <p class="bns-intro-session-modal__option-time">
-                                <i class="fas fa-clock" aria-hidden="true"></i>
-                                <span>{{ $sessionOption['time'] }}</span>
-                            </p>
-                        @endif
+                        <p class="bns-intro-session-modal__option-date">
+                            <i class="fas fa-chalkboard-teacher" aria-hidden="true"></i>
+                            <span>{{ $optionTitle }}</span>
+                        </p>
                     </div>
                 @endforeach
             </div>
@@ -128,18 +122,6 @@
         <h6 class="bns-intro-session-modal__event-title">{{ bns_introduction_session_public_title($event) }}</h6>
 
         <ul class="bns-intro-session-modal__event-meta list-unstyled">
-            @if(!empty($event['date']))
-                <li>
-                    <i class="fas fa-calendar-alt" aria-hidden="true"></i>
-                    <span>{{ $event['date'] }}</span>
-                </li>
-            @endif
-            @if(!empty($event['time']))
-                <li>
-                    <i class="fas fa-clock" aria-hidden="true"></i>
-                    <span>{{ $event['time'] }}</span>
-                </li>
-            @endif
             @if(!empty($event['location_full']))
                 <li>
                     <i class="fas fa-map-marker-alt" aria-hidden="true"></i>

@@ -19,7 +19,6 @@
                     <td style="background:linear-gradient(135deg,#0a1d37 0%,#1e3a5f 48%,#7f1d1d 100%);padding:28px 24px;">
                         <p style="margin:0 0 8px;font-size:12px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;color:#ff8f82;">Business Navachar School</p>
                         <h1 style="margin:0;font-size:24px;line-height:1.3;color:#ffffff;">{{ $event['title'] ?? 'Introduction Session' }}</h1>
-                        <p style="margin:10px 0 0;font-size:14px;line-height:1.6;color:#dbe4f0;">{{ $event['date'] ?? '' }} · {{ $event['time'] ?? '' }}</p>
                     </td>
                 </tr>
                 <tr>
